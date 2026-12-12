@@ -36,7 +36,8 @@ var _pedine := {}        # uid -> Node3D
 var _segnalini := {}     # area -> Node3D
 var _tex_cache := {}
 var _font: Font
-var _tocchi := {}
+## Gesti con le dita (iPad): un dito sposta, due dita pizzicano, ruotano e inclinano.
+var tocco := ToccoMappa.new()
 var _trascina := false
 var _premuto := false
 var _premuto_pos := Vector2.ZERO
@@ -658,46 +659,18 @@ func zoom(f: float) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if cam == null:
 		return
-	if ev is InputEventScreenTouch:
-		var t: InputEventScreenTouch = ev
-		if t.pressed:
-			_tocchi[t.index] = t.position
-			if _tocchi.size() == 1:
-				_premuto = true
-				_premuto_pos = t.position
-				_trascina = false
-		else:
-			if _tocchi.size() == 1 and _premuto and not _trascina:
-				var id := area_a(t.position)
-				if id != "":
-					area_cliccata.emit(id)
-			_tocchi.erase(t.index)
-			if _tocchi.is_empty():
-				_premuto = false
-		get_viewport().set_input_as_handled()
-		return
-	if ev is InputEventScreenDrag:
-		var d: InputEventScreenDrag = ev
-		if not _tocchi.has(d.index):
-			_tocchi[d.index] = d.position
-		var prima: Vector2 = _tocchi[d.index]
-		_tocchi[d.index] = d.position
-		if _tocchi.size() == 1:
-			if d.position.distance_to(_premuto_pos) > 10:
-				_trascina = true
-			if _trascina:
-				_sposta_schermo(d.position - prima)
-		elif _tocchi.size() >= 2:
-			_trascina = true
-			var keys := _tocchi.keys()
-			var altro: int = keys[0] if keys[0] != d.index else keys[1]
-			var a: Vector2 = _tocchi[altro]
-			var v_prima := prima - a
-			var v_dopo := d.position - a
-			if v_prima.length() > 4 and v_dopo.length() > 4:
-				distanza *= v_prima.length() / v_dopo.length()
-				imbardata -= rad_to_deg(v_dopo.angle() - v_prima.angle())
-			beccheggio += (d.position.y - prima.y) * 0.08
+	var g := tocco.evento(ev)
+	if not g.is_empty():
+		if g["clic"]:
+			var id := area_a(g["centro"])
+			if id != "":
+				area_cliccata.emit(id)
+		distanza /= g["zoom"]
+		imbardata += rad_to_deg(g["ruota"])   # la mappa gira nello stesso verso delle dita
+		beccheggio += g["inclina"] * 0.23     # due dita che salgono: vista più radente (0.004 rad/px)
+		if g["sposta"] != Vector2.ZERO:
+			_sposta_schermo(g["sposta"])
+		_aggiorna_camera()
 		get_viewport().set_input_as_handled()
 		return
 	# i clic simulati dal tocco (servono ai pulsanti dell'interfaccia) qui si ignorano: il tocco è già gestito sopra
@@ -739,7 +712,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = ev
-		if _premuto and _tocchi.is_empty():
+		if _premuto and not tocco.attivo():
 			if mm.position.distance_to(_premuto_pos) > 6:
 				_trascina = true
 			if _trascina:
